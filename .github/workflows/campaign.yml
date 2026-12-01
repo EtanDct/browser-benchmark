@@ -78,8 +78,20 @@ jobs:
         with:
           path: ${{ env.CAMOUFOX_INSTALL_DIR }}
           key: camoufox-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # camoufox-js lists releases through api.github.com and only authenticates when GITHUB_TOKEN is set:
+      # without it the call is rate-limited per (shared) runner IP, and the library retries 5 times in
+      # under a second on an HTTP error, which sank the 2026-11-30 campaign. Authenticated, plus a
+      # backoff of our own.
       - name: Install Camoufox
-        run: test -e "$CAMOUFOX_INSTALL_DIR/camoufox-bin" || npx camoufox-js fetch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3; do
+            test -e "$CAMOUFOX_INSTALL_DIR/camoufox-bin" || npx camoufox-js fetch && exit 0
+            echo "::warning::camoufox fetch failed (attempt $attempt of 3)"
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Restore campaign history
         env:
